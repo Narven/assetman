@@ -4,6 +4,9 @@ use std::sync::Mutex;
 use tauri::State;
 use uuid::Uuid;
 
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+
 use crate::cache;
 use crate::db;
 use crate::storage::{Backend, CommandError, StorageRecord};
@@ -45,6 +48,23 @@ pub struct MaterializePayload {
 #[serde(rename_all = "camelCase")]
 pub struct MaterializeResult {
     pub local_path: String,
+    pub preview_data_url: Option<String>,
+}
+
+fn image_mime_for_path(path: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" => Some("image/jpeg"),
+        "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -201,8 +221,16 @@ pub fn materialize_for_drag(
     let path = backend
         .materialize_file(&payload.file_path, &cache_dir)
         .map_err(CommandError::from)?;
+
+    let preview_data_url = image_mime_for_path(&payload.file_path).and_then(|mime| {
+        let bytes = std::fs::read(&path).ok()?;
+        let b64 = BASE64_STANDARD.encode(bytes);
+        Some(format!("data:{mime};base64,{b64}"))
+    });
+
     Ok(MaterializeResult {
         local_path: path.to_string_lossy().into_owned(),
+        preview_data_url,
     })
 }
 

@@ -27,4 +27,5 @@ uuid = { version = "1.22.0", features = ["v4", "serde"] }
 thiserror = "2.0.18"
 tauri-plugin-fs = "2.4.5"
 tauri-plugin-dialog = "2.6.0"
+base64 = "0.22.1"
 

@@ -22,7 +22,9 @@ type Props = {
   onDragStartFile: (e: React.DragEvent, localPath: string) => void;
 };
 
-const ROW_H = 44;
+const TILE_W = 220;
+const TILE_H = 190;
+const TILE_GAP_PX = 12; // tailwind gap-3
 
 export function AssetGrid({
   nodes,
@@ -38,20 +40,14 @@ export function AssetGrid({
   const parentRef = useRef<HTMLDivElement>(null);
   const thumbCacheRef = useRef<Map<string, string>>(new Map());
   const loadingThumbsRef = useRef<Set<string>>(new Set());
-  const [thumbsByPath, setThumbsByPath] = useState<Record<string, string>>(
-    {},
-  );
+  const [thumbsByPath, setThumbsByPath] = useState<Record<string, string>>({});
+  const [columnCount, setColumnCount] = useState(1);
+
   const rows = useMemo(() => {
     const folders = nodes.filter((n) => n.kind === "folder");
     const files = nodes.filter((n) => n.kind === "file");
     return [...folders, ...files];
   }, [nodes]);
-
-  const toFileUrl = useCallback((localPath: string) => {
-    if (localPath.startsWith("file://")) return localPath;
-    const normalized = localPath.replace(/\\/g, "/");
-    return `file://${normalized}`;
-  }, []);
 
   const ensureThumb = useCallback(
     async (assetPath: string) => {
@@ -64,8 +60,10 @@ export function AssetGrid({
           storageId,
           filePath: assetPath,
         });
-        thumbCacheRef.current.set(assetPath, r.localPath);
-        setThumbsByPath((prev) => ({ ...prev, [assetPath]: r.localPath }));
+        const preview = r.previewDataUrl ?? null;
+        const value = preview ?? "";
+        thumbCacheRef.current.set(assetPath, value);
+        setThumbsByPath((prev) => ({ ...prev, [assetPath]: value }));
       } finally {
         loadingThumbsRef.current.delete(assetPath);
       }
@@ -73,23 +71,57 @@ export function AssetGrid({
     [storageId],
   );
 
-  const virtualizer = useVirtualizer({
-    count: rows.length,
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+
+    const compute = () => {
+      const w = el.clientWidth;
+      const cols = Math.max(
+        1,
+        Math.floor((w + TILE_GAP_PX) / (TILE_W + TILE_GAP_PX)),
+      );
+      setColumnCount(cols);
+    };
+
+    compute();
+    const ro = new ResizeObserver(() => compute());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const cols = Math.max(1, columnCount);
+  const rowCount = Math.ceil(rows.length / cols);
+
+  const rowVirtualizer = useVirtualizer({
+    count: rowCount,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => ROW_H,
-    overscan: 12,
+    estimateSize: () => TILE_H,
+    overscan: 6,
   });
 
   useEffect(() => {
-    virtualizer.measure();
-  }, [rows.length, virtualizer]);
+    rowVirtualizer.measure();
+  }, [rowCount, cols, rowVirtualizer]);
 
-  const virtualItems = virtualizer.getVirtualItems();
-  const visibleImagePaths = virtualItems
-    .map((vi) => rows[vi.index])
-    .filter((node) => node.kind === "file")
-    .filter((node) => categorizeExtension(extensionOf(node.name)) === "image")
-    .map((node) => node.path);
+  const virtualRows = rowVirtualizer.getVirtualItems();
+
+  const visibleImagePaths = useMemo(() => {
+    if (!virtualRows.length) return [];
+    const set = new Set<string>();
+    for (const vr of virtualRows) {
+      const rowStart = vr.index * cols;
+      const rowEnd = Math.min(rowStart + cols, rows.length);
+      for (let i = rowStart; i < rowEnd; i++) {
+        const node = rows[i];
+        if (node.kind !== "file") continue;
+        const ext = extensionOf(node.name);
+        if (categorizeExtension(ext) !== "image") continue;
+        set.add(node.path);
+      }
+    }
+    return Array.from(set).sort();
+  }, [virtualRows, cols, rows]);
 
   const visibleImageKey = visibleImagePaths.join("|");
 
@@ -98,7 +130,7 @@ export function AssetGrid({
     for (const p of visibleImagePaths) {
       void ensureThumb(p);
     }
-  }, [storageId, visibleImageKey, ensureThumb]); // ensureThumb is stable via useCallback
+  }, [storageId, visibleImageKey, ensureThumb]);
 
   if (rows.length === 0) {
     return (
@@ -115,92 +147,122 @@ export function AssetGrid({
     >
       <div
         className="relative w-full"
-        style={{ height: `${virtualizer.getTotalSize()}px` }}
+        style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
       >
-        {virtualItems.map((vi) => {
-          const node = rows[vi.index];
-          const ext = extensionOf(node.name);
-          const cat = categorizeExtension(ext);
-          const Icon =
-            node.kind === "folder" ? Folder : iconForFileName(node.name);
-          const selected = selectedFilePath === node.path && node.kind === "file";
-          const staged =
-            node.kind === "file" &&
-            stagedForAssetPath === node.path &&
-            !!stagedLocalPath;
-          const draggable = staged && !!stagedLocalPath;
-          const isImage = node.kind === "file" && cat === "image";
-          const thumbLocalPath = isImage ? thumbsByPath[node.path] : undefined;
-          const showThumb = isImage && !!thumbLocalPath;
+        {virtualRows.map((vr) => {
+          const rowStart = vr.index * cols;
+          const rowEnd = Math.min(rowStart + cols, rows.length);
 
           return (
             <div
-              key={node.path}
-              className={`absolute left-0 top-0 flex w-full items-center gap-3 border-b border-zinc-100 px-3 text-sm dark:border-zinc-900 ${
-                selected ? "bg-sky-500/10" : "hover:bg-zinc-50 dark:hover:bg-zinc-900/50"
-              }`}
+              key={vr.index}
+              className="absolute left-0 top-0 flex w-full gap-3 px-3"
               style={{
-                height: ROW_H,
-                transform: `translateY(${vi.start}px)`,
-              }}
-              draggable={draggable}
-              onDragStart={(e) => {
-                if (stagedLocalPath && staged) {
-                  onDragStartFile(e, stagedLocalPath);
-                }
-              }}
-              onClick={() => {
-                if (node.kind === "folder") {
-                  onOpenFolder(node.path);
-                  onSelectFile(null);
-                } else {
-                  onSelectFile(node.path);
-                }
-              }}
-              onDoubleClick={() => {
-                if (node.kind === "folder") {
-                  onOpenFolder(node.path);
-                }
+                height: TILE_H,
+                transform: `translateY(${vr.start}px)`,
               }}
             >
-              <div className="relative flex h-6 w-6 shrink-0 items-center justify-center">
-                {showThumb ? (
-                  <img
-                    className="h-6 w-6 rounded object-cover"
-                    src={toFileUrl(thumbLocalPath!)}
-                    alt={node.name}
-                    draggable={false}
-                  />
-                ) : (
-                  <Icon
-                    className={`h-5 w-5 shrink-0 ${
-                      node.kind === "folder"
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-zinc-600 dark:text-zinc-300"
+              {rows.slice(rowStart, rowEnd).map((node) => {
+                const ext = extensionOf(node.name);
+                const cat = categorizeExtension(ext);
+                const Icon =
+                  node.kind === "folder" ? Folder : iconForFileName(node.name);
+
+                const selected =
+                  selectedFilePath === node.path && node.kind === "file";
+                const staged =
+                  node.kind === "file" &&
+                  stagedForAssetPath === node.path &&
+                  !!stagedLocalPath;
+                const draggable = staged && !!stagedLocalPath;
+
+                const isImage = node.kind === "file" && cat === "image";
+                const thumbPreviewDataUrl = isImage
+                  ? thumbsByPath[node.path]
+                  : undefined;
+                const showThumb = isImage && !!thumbPreviewDataUrl;
+
+                return (
+                  <div
+                    key={node.path}
+                    style={{ width: TILE_W, height: TILE_H - 18 }}
+                    className={`flex shrink-0 flex-col rounded-lg border bg-white p-2 text-sm shadow-sm transition-colors dark:bg-zinc-950 dark:shadow-none ${
+                      selected
+                        ? "border-sky-400/60 bg-sky-500/10"
+                        : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/40"
                     }`}
-                  />
-                )}
-              </div>
-              <div className="min-w-0 flex-1 truncate font-medium">{node.name}</div>
-              {node.kind === "file" ? (
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badgeClassesForCategory(cat)}`}
-                >
-                  {ext ? `.${ext}` : "file"}
-                </span>
-              ) : (
-                <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-                  folder
-                </span>
-              )}
-              {node.kind === "file" && staging && selected ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-zinc-400" />
-              ) : null}
-              {node.kind === "file" && staged ? (
-                <span className="shrink-0 text-[10px] text-emerald-600 dark:text-emerald-400">
-                  ready
-                </span>
-              ) : null}
+                    draggable={draggable}
+                    onDragStart={(e) => {
+                      if (stagedLocalPath && staged) {
+                        onDragStartFile(e, stagedLocalPath);
+                      }
+                    }}
+                    onClick={() => {
+                      if (node.kind === "folder") {
+                        onOpenFolder(node.path);
+                        onSelectFile(null);
+                      } else {
+                        onSelectFile(node.path);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      if (node.kind === "folder") {
+                        onOpenFolder(node.path);
+                      }
+                    }}
+                  >
+                    <div className="relative flex h-24 w-full items-center justify-center overflow-hidden rounded bg-zinc-100 dark:bg-zinc-900">
+                      {showThumb ? (
+                        <img
+                          className="h-full w-full object-cover"
+                          src={thumbPreviewDataUrl!}
+                          alt={node.name}
+                          draggable={false}
+                        />
+                      ) : (
+                        <Icon
+                          className={`h-10 w-10 ${
+                            node.kind === "folder"
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-zinc-600 dark:text-zinc-300"
+                          }`}
+                        />
+                      )}
+                      {node.kind === "file" && staging && selected ? (
+                        <div className="absolute right-1 top-1 rounded bg-white/80 p-1 dark:bg-zinc-950/80">
+                          <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-2 min-w-0 flex-1">
+                      <div className="truncate font-medium leading-tight">
+                        {node.name}
+                      </div>
+                    </div>
+
+                    {node.kind === "file" ? (
+                      <div className="mt-2">
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badgeClassesForCategory(cat)}`}
+                        >
+                          {ext ? `.${ext}` : "file"}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="mt-2 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+                        folder
+                      </div>
+                    )}
+
+                    {node.kind === "file" && staged ? (
+                      <div className="mt-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        ready
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           );
         })}

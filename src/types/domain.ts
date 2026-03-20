@@ -48,6 +48,7 @@ export interface MaterializePayload {
 
 export interface MaterializeResult {
   localPath: string;
+  previewDataUrl?: string | null;
 }
 
 export interface ImportFilesPayload {
