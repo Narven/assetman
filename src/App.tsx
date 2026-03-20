@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api/tauri";
 import { AssetGrid } from "./features/browser/AssetGrid";
+import { AssetList } from "./features/browser/AssetList";
 import { FolderTree } from "./features/browser/FolderTree";
 import { AddStorageModal } from "./features/layout/AddStorageModal";
 import { AppToolbar } from "./features/layout/AppToolbar";
@@ -29,6 +30,7 @@ function App() {
     null,
   );
   const [staging, setStaging] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const reloadFolder = useCallback(async () => {
     if (!activeId) {
@@ -105,6 +107,8 @@ function App() {
         }}
         currentFolderPath={folderPath}
         activeStorageId={activeId}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
       />
       {storagesLoading ? (
         <div className="p-3 text-sm text-zinc-500">Loading storages…</div>
@@ -143,17 +147,31 @@ function App() {
           {listError ? (
             <div className="p-3 text-sm text-red-600">{listError}</div>
           ) : null}
-          <AssetGrid
-            storageId={activeId}
-            nodes={nodes}
-            selectedFilePath={selectedFilePath}
-            stagedLocalPath={stagedLocalPath}
-            stagedForAssetPath={stagedForAssetPath}
-            staging={staging}
-            onSelectFile={setSelectedFilePath}
-            onOpenFolder={(p) => setFolderPath(p)}
-            onDragStartFile={onDragStartFile}
-          />
+          {viewMode === "list" ? (
+            <AssetList
+              storageId={activeId}
+              nodes={nodes}
+              selectedFilePath={selectedFilePath}
+              stagedLocalPath={stagedLocalPath}
+              stagedForAssetPath={stagedForAssetPath}
+              staging={staging}
+              onSelectFile={setSelectedFilePath}
+              onOpenFolder={(p) => setFolderPath(p)}
+              onDragStartFile={onDragStartFile}
+            />
+          ) : (
+            <AssetGrid
+              storageId={activeId}
+              nodes={nodes}
+              selectedFilePath={selectedFilePath}
+              stagedLocalPath={stagedLocalPath}
+              stagedForAssetPath={stagedForAssetPath}
+              staging={staging}
+              onSelectFile={setSelectedFilePath}
+              onOpenFolder={(p) => setFolderPath(p)}
+              onDragStartFile={onDragStartFile}
+            />
+          )}
         </main>
       </div>
       <AddStorageModal

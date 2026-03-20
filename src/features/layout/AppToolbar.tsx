@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderPlus, Trash2, Upload } from "lucide-react";
+import { FolderPlus, LayoutGrid, List, Trash2, Upload } from "lucide-react";
 import * as api from "../../api/tauri";
 import type { StorageRecord } from "../../types/domain";
 
@@ -11,6 +11,8 @@ type Props = {
   onRefresh: () => void;
   currentFolderPath: string;
   activeStorageId: string | null;
+  viewMode: "grid" | "list";
+  onChangeViewMode: (mode: "grid" | "list") => void;
 };
 
 export function AppToolbar({
@@ -21,6 +23,8 @@ export function AppToolbar({
   onRefresh,
   currentFolderPath,
   activeStorageId,
+  viewMode,
+  onChangeViewMode,
 }: Props) {
   const removeActive = async () => {
     if (!activeId) return;
@@ -73,24 +77,39 @@ export function AppToolbar({
           ))}
         </select>
       </label>
-      <button
-        type="button"
-        className="inline-flex items-center gap-1 rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm dark:border-zinc-700"
-        disabled={!activeStorageId}
-        onClick={() => void importFiles()}
-      >
-        <Upload className="h-4 w-4" />
-        Import
-      </button>
-      <button
-        type="button"
-        className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2.5 py-1.5 text-sm text-red-700 disabled:opacity-40 dark:border-red-900 dark:text-red-300"
-        disabled={!activeId}
-        onClick={() => void removeActive()}
-      >
-        <Trash2 className="h-4 w-4" />
-        Remove
-      </button>
+      <div className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm dark:border-zinc-700"
+          disabled={!activeStorageId}
+          onClick={() => void importFiles()}
+        >
+          <Upload className="h-4 w-4" />
+          Import
+        </button>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2.5 py-1.5 text-sm text-red-700 disabled:opacity-40 dark:border-red-900 dark:text-red-300"
+          disabled={!activeId}
+          onClick={() => void removeActive()}
+        >
+          <Trash2 className="h-4 w-4" />
+          Remove
+        </button>
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm dark:border-zinc-700"
+          title={viewMode === "grid" ? "Switch to list view" : "Switch to grid view"}
+          aria-label={viewMode === "grid" ? "Switch to list view" : "Switch to grid view"}
+          onClick={() => onChangeViewMode(viewMode === "grid" ? "list" : "grid")}
+        >
+          {viewMode === "grid" ? (
+            <List className="h-4 w-4" />
+          ) : (
+            <LayoutGrid className="h-4 w-4" />
+          )}
+        </button>
+      </div>
     </header>
   );
 }
