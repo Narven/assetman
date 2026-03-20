@@ -12,9 +12,9 @@
   "app": {
     "windows": [
       {
-        "title": "assetman",
-        "width": 800,
-        "height": 600
+        "title": "Assetman",
+        "width": 1280,
+        "height": 800
       }
     ],
     "security": {
